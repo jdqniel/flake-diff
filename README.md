@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/jdqniel/flake-diff/actions/workflows/ci.yml/badge.svg)](https://github.com/jdqniel/flake-diff/actions/workflows/ci.yml)
 
-See what `nix flake update` actually changed, in the terminal or as a pull request comment.
+`flake-diff` turns `nix flake update` diffs into readable changelogs in your terminal or as pull request comments.
 
-**Before**, `git diff flake.lock`:
+Instead of reading raw `flake.lock` hashes from `git diff`:
 
 ```diff
        "locked": {
@@ -20,7 +20,7 @@ See what `nix flake update` actually changed, in the terminal or as a pull reque
        },
 ```
 
-**After**, `flake-diff --format markdown --fetch-commits --max-commits 3`:
+Run `flake-diff --format markdown --fetch-commits --max-commits 3` to get a summary with compare links and commit titles:
 
 > ### Flake inputs: 2 updated
 >
@@ -41,8 +41,10 @@ See what `nix flake update` actually changed, in the terminal or as a pull reque
 
 ## Install
 
+Requires Rust 1.88 or newer if installing with Cargo.
+
 ```sh
-nix run github:jdqniel/flake-diff          # try it
+nix run github:jdqniel/flake-diff          # run without installing
 nix profile install github:jdqniel/flake-diff
 cargo install --locked --git https://github.com/jdqniel/flake-diff
 ```
@@ -50,24 +52,26 @@ cargo install --locked --git https://github.com/jdqniel/flake-diff
 ## Usage
 
 ```sh
-flake-diff                              # HEAD vs. the file on disk, or HEAD~1 vs. HEAD if it is unchanged
-flake-diff --base main                  # a ref vs. the file on disk
-flake-diff --base main --head HEAD      # two refs
-flake-diff old.lock new.lock            # two files
+flake-diff                              # compare HEAD against disk, or HEAD~1 against HEAD if clean
+flake-diff --base main                  # compare a git ref against disk
+flake-diff --base main --head HEAD      # compare two git refs
+flake-diff old.lock new.lock            # compare two lock files directly
 ```
 
-| Flag | Effect |
+| Flag | Description |
 | --- | --- |
-| `--format terminal\|markdown\|json` | Output format |
-| `--fetch-commits` | List commits of github.com inputs. Uses `GITHUB_TOKEN` if set |
-| `--max-commits N` | Commits to list per input (default 10) |
-| `--summary-only` | Print only the counts |
-| `--exit-code` | Exit with 2 if inputs changed, 0 if not, 1 on errors |
-| `--path FILE` | Lock file to read (default `flake.lock`) |
+| `--format terminal\|markdown\|json` | Choose the output format (default `terminal`). |
+| `--fetch-commits` | Fetch commit titles for `github.com` inputs. Uses `GITHUB_TOKEN` when set. |
+| `--max-commits N` | Maximum commits to list per input (default `10`). |
+| `--summary-only` | Print only the summary counts. |
+| `--exit-code` | Exit with `2` when inputs changed, `0` when unchanged, and `1` on errors. |
+| `--path FILE` | Lock file path to compare (default `flake.lock`). |
 
-Without `--fetch-commits` it never touches the network. With it, a rate limit or a missing connection becomes a note in the report, not a failure.
+Without `--fetch-commits`, `flake-diff` stays completely offline. With `--fetch-commits`, GitHub rate limits or network errors appear as a note in the report instead of failing the run.
 
 ## GitHub Action
+
+Add this workflow to comment automatically on pull requests that touch `flake.lock`:
 
 ```yaml
 name: flake-diff
@@ -83,34 +87,34 @@ jobs:
   flake-diff:
     runs-on: ubuntu-latest
     steps:
-      - uses: jdqniel/flake-diff@main
+      - uses: jdqniel/flake-diff@v0
 ```
 
-It posts one comment and updates it on every push. The first run compiles the tool, later ones use the cache. No checkout is needed.
+The action posts one comment and updates it in place on subsequent pushes. No repository checkout is required. The first run builds the binary and caches it for later runs.
 
-| Input | Default | |
+| Input | Default | Description |
 | --- | --- | --- |
-| `path` | `flake.lock` | Lock file, relative to the repository root |
-| `base`, `head` | the pull request | Refs to compare, needed for other events |
-| `comment` | `true` | Post the comment. The job summary always has the report |
-| `fetch-commits`, `max-commits` | `true`, `10` | Commit lists |
-| `token` | `github.token` | |
+| `path` | `flake.lock` | Lock file path relative to the repository root. |
+| `base`, `head` | PR base and head | Git refs to compare (required outside pull request events). |
+| `comment` | `true` | Post or update a PR comment. The job summary always includes the report. |
+| `fetch-commits`, `max-commits` | `true`, `10` | Control whether GitHub commits are fetched and how many are listed. |
+| `token` | `github.token` | Token used for GitHub API requests and PR comments. |
 
-Outputs: `changed` (`true` or `false`) and `report` (path of the Markdown file).
+The action exposes two outputs: `changed` (`true` or `false`) and `report` (path to the generated Markdown file).
 
-Pull requests from forks get a read-only token, so they only get the job summary. The action never runs code from the pull request, so `pull_request_target` also works if you want comments there; do not add a checkout of the pull request to that job.
+Pull requests from forks receive a read-only token, so they get the report in the job summary instead of a PR comment. Because the action reads `flake.lock` through the GitHub API and never executes code from the pull request, you can use `pull_request_target` if you want comments on fork PRs. Do not add a checkout of the pull request to that job.
 
-## What it compares
+## How it compares inputs
 
-- Inputs are matched by their path from the root, such as `home-manager/nixpkgs`. Nix renumbering `nixpkgs_2` to `nixpkgs_3` is not a change.
-- It reports new revisions, sources, branches and `follows`, and warns if the same revision has a different `narHash`.
-- Compare links cover GitHub and GitLab, including self-hosted ones and `git` inputs on github.com and gitlab.com. Other inputs show their revision or hash and date.
-- The lock file must be version 7, which Nix has written since 2.4.
+- `flake-diff` matches inputs by their path from the flake root, such as `home-manager/nixpkgs`. If Nix renumbers an internal node from `nixpkgs_2` to `nixpkgs_3`, `flake-diff` ignores the rename.
+- It detects updated revisions, changed sources, branch changes, and `follows` changes, and warns if the same revision has a different `narHash`.
+- Compare links work for GitHub and GitLab (including self-hosted instances) as well as `git` inputs hosted on `github.com` or `gitlab.com`. Other input types display their revision or hash and date.
+- Requires `flake.lock` version 7, which Nix has generated since version 2.4.
 
 ## Development
 
 ```sh
-make check   # fmt, clippy, tests, release build
+make check   # runs fmt, clippy, tests, and release build
 ```
 
-Requires Rust 1.88+. License: [MIT](LICENSE).
+License: [MIT](LICENSE).
