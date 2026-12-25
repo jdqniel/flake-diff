@@ -1,0 +1,75 @@
+name: flake-diff
+description: Explain flake.lock updates in a pull request comment
+author: jdqniel
+branding:
+  icon: git-pull-request
+  color: blue
+
+inputs:
+  path:
+    description: Lock file, relative to the repository root
+    default: flake.lock
+  base:
+    description: Commit, branch or tag to compare from. Defaults to the point where the pull request branched off.
+    default: ""
+  head:
+    description: Commit, branch or tag to compare to. Defaults to the head of the pull request.
+    default: ""
+  comment:
+    description: Post the report as a pull request comment and keep it updated
+    default: "true"
+  fetch-commits:
+    description: List the commits of github.com inputs
+    default: "true"
+  max-commits:
+    description: Maximum number of commits to list per input
+    default: "10"
+  token:
+    description: Token that reads the repository and writes the comment
+    default: ${{ github.token }}
+
+outputs:
+  changed:
+    description: Whether any input changed, `true` or `false`
+    value: ${{ steps.report.outputs.changed }}
+  report:
+    description: Path of the Markdown report
+    value: ${{ steps.report.outputs.report }}
+
+runs:
+  using: composite
+  steps:
+    - id: source
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        hash=$(cat Cargo.toml Cargo.lock src/*.rs | git hash-object --stdin)
+        echo "key=flake-diff-$RUNNER_OS-$RUNNER_ARCH-$hash" >> "$GITHUB_OUTPUT"
+
+    - id: cache
+      uses: actions/cache@v6
+      with:
+        path: ${{ runner.temp }}/flake-diff/bin
+        key: ${{ steps.source.outputs.key }}
+
+    # Runs in the action's own directory, so that a rust-toolchain.toml or
+    # .cargo/config.toml in the calling repository has no effect.
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: cargo install --locked --path . --root "$RUNNER_TEMP/flake-diff" --target-dir "$RUNNER_TEMP/flake-diff-target"
+
+    - id: report
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+        LOCK_PATH: ${{ inputs.path }}
+        BASE: ${{ inputs.base }}
+        HEAD: ${{ inputs.head || github.event.pull_request.head.sha }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        COMMENT: ${{ inputs.comment }}
+        FETCH_COMMITS: ${{ inputs.fetch-commits }}
+        MAX_COMMITS: ${{ inputs.max-commits }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action.sh"
