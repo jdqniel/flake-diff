@@ -46,7 +46,7 @@ marker="<!-- flake-diff: $LOCK_PATH -->"
 render() {
   echo "$marker"
   if [ "$LOCK_PATH" != flake.lock ]; then
-    printf '`%s`\n\n' "$LOCK_PATH"
+    printf "\`%s\`\n\n" "$LOCK_PATH"
   fi
   "$work/bin/flake-diff" "$work/old.lock" "$work/new.lock" --format markdown "$@"
 }
