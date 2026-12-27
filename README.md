@@ -39,14 +39,47 @@ Run `flake-diff --format markdown --fetch-commits --max-commits 3` to get a summ
 >
 > </details>
 
+## What makes it different
+
+- **Reads the lock file, not the built system.** It needs neither Nix nor an evaluation, so it runs on any CI machine.
+- **Offline unless you ask.** Only `--fetch-commits` uses the network.
+- **Follows inputs, not node names.** Inputs are matched by their path from the flake root, so Nix renumbering `nixpkgs_2` to `nixpkgs_3` is not reported as a change.
+- **Flags suspicious updates.** It warns when the same revision has a different `narHash`.
+- **One pull request comment.** The [GitHub Action](#github-action) updates its comment in place, without checking out the pull request.
+
 ## Install
 
-Requires Rust 1.88 or newer if installing with Cargo.
+With Homebrew, on macOS or Linux:
+
+```sh
+brew install jdqniel/tap/flake-diff
+```
+
+With a prebuilt binary from the [releases page](https://github.com/jdqniel/flake-diff/releases), for macOS and Linux on arm64 (`aarch64`) and x86_64. The Linux binaries are static:
+
+```sh
+version=v0.1.0
+target=aarch64-apple-darwin   # or x86_64-apple-darwin, aarch64-unknown-linux-musl, x86_64-unknown-linux-musl
+file=flake-diff-$version-$target.tar.gz
+curl -fLO "https://github.com/jdqniel/flake-diff/releases/download/$version/$file"
+curl -fLO "https://github.com/jdqniel/flake-diff/releases/download/$version/$file.sha256"
+shasum -a 256 -c "$file.sha256"
+tar -xzf "$file"
+sudo mkdir -p /usr/local/bin
+sudo install "flake-diff-$version-$target/flake-diff" /usr/local/bin/
+```
+
+With Cargo, using Rust 1.88 or newer:
+
+```sh
+cargo install --locked --git https://github.com/jdqniel/flake-diff
+```
+
+With Nix:
 
 ```sh
 nix run github:jdqniel/flake-diff          # run without installing
 nix profile install github:jdqniel/flake-diff
-cargo install --locked --git https://github.com/jdqniel/flake-diff
 ```
 
 ## Usage
@@ -116,5 +149,18 @@ Pull requests from forks receive a read-only token, so they get the report in th
 ```sh
 make check   # runs fmt, clippy, tests, and release build
 ```
+
+### Releasing
+
+1. Set `version` in `Cargo.toml`, run `cargo check` to update `Cargo.lock`, and merge to `main`.
+2. Tag that commit `vX.Y.Z` and push the tag. The [release workflow](.github/workflows/release.yml) builds the archives, publishes the GitHub release, and moves the major tag (`v0`) that the action uses.
+3. Generate the Homebrew formula from the published checksums and commit it to the tap:
+
+   ```sh
+   gh release download vX.Y.Z --pattern '*.sha256' --dir checksums
+   scripts/homebrew-formula.sh checksums > ../homebrew-tap/Formula/flake-diff.rb
+   ```
+
+To test the build without publishing, run the workflow by hand from the Actions tab.
 
 License: [MIT](LICENSE).
